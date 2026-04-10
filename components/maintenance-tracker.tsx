@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { format, addDays, parseISO } from "date-fns";
 import { AlertTriangle, Loader2, MoreVertical, Pencil, Plus, Trash2, Wrench } from "lucide-react";
 import { useCurrency } from "@/contexts/currency-context";
+import { WaterFilterSection } from "@/components/water-filter-section";
 import {
   addMaintenanceItem,
   deleteMaintenanceItem,
@@ -700,6 +701,11 @@ export function MaintenanceTracker() {
           ))}
         </div>
       )}
+
+      {/* ── Water Filter Sub-section ──────────────────────────── */}
+      <div className="border-t border-border/50 pt-8 mt-8">
+        <WaterFilterSection />
+      </div>
     </div>
   );
 }

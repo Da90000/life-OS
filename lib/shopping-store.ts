@@ -1,30 +1,23 @@
 import type { InventoryItem, ShoppingListItem } from "./types";
 import { convertQuantity } from "./unit-conversions";
-import { supabase } from "@/lib/supabase";
+import { createClient } from "@/lib/supabase/client";
 
 /**
  * Fetch all inventory items from Supabase.
  * Returns InventoryItem[] (dates converted as Date).
  */
 export async function fetchInventoryFromSupabase(): Promise<InventoryItem[]> {
-  if (!supabase) {
-    console.warn("Supabase client not initialized. Skipping fetch.");
-    return [];
-  }
+  const supabase = createClient();
+  if (!supabase) return [];
 
   const { data, error } = await supabase
     .from("inventory")
     .select("*")
     .order("created_at", { ascending: false });
 
-  if (error) {
-    const errorMsg = error instanceof Error ? error.message : JSON.stringify(error, null, 2);
-    console.error("Supabase fetch error:", errorMsg);
-    return [];
-  }
+  if (error) return [];
   if (!data) return [];
 
-  // Map snake_case columns to camelCase and convert dates
   return data.map((item: any) => ({
     id: item.id,
     name: item.name,
@@ -45,12 +38,9 @@ export async function addInventoryItemToSupabase(
   item: Omit<InventoryItem, "id" | "createdAt">,
   id?: string
 ): Promise<InventoryItem | null> {
-  if (!supabase) {
-    console.warn("Supabase client not initialized. Skipping sync.");
-    return null;
-  }
+  const supabase = createClient();
+  if (!supabase) return null;
 
-  // Map camelCase to snake_case for Supabase schema
   const payload: any = {
     name: item.name,
     category: item.category,
@@ -58,11 +48,7 @@ export async function addInventoryItemToSupabase(
     unit: item.unit,
     created_at: new Date().toISOString(),
   };
-
-  // Include ID if provided to keep local and Supabase IDs in sync
-  if (id) {
-    payload.id = id;
-  }
+  if (id) payload.id = id;
 
   const { data, error } = await supabase
     .from("inventory")
@@ -70,18 +56,8 @@ export async function addInventoryItemToSupabase(
     .select()
     .single();
 
-  if (error) {
-    const errorMsg = error instanceof Error ? error.message : JSON.stringify(error, null, 2);
-    console.error("Supabase insert error:", errorMsg);
-    return null;
-  }
+  if (error || !data) return null;
 
-  if (!data) {
-    console.error("Supabase insert returned no data");
-    return null;
-  }
-
-  // Map snake_case back to camelCase
   return {
     id: data.id,
     name: data.name,
@@ -97,20 +73,10 @@ export async function addInventoryItemToSupabase(
  * Remove inventory item from the Supabase 'inventory' table.
  */
 export async function deleteInventoryItemFromSupabase(id: string): Promise<boolean> {
-  if (!supabase) {
-    console.warn("Supabase client not initialized. Skipping sync.");
-    return false;
-  }
-
+  const supabase = createClient();
+  if (!supabase) return false;
   const { error } = await supabase.from("inventory").delete().eq("id", id);
-
-  if (error) {
-    const errorMsg = error instanceof Error ? error.message : JSON.stringify(error, null, 2);
-    console.error("Supabase delete error:", errorMsg);
-    return false;
-  }
-
-  return true;
+  return !error;
 }
 
 /**
@@ -119,17 +85,11 @@ export async function deleteInventoryItemFromSupabase(id: string): Promise<boole
  * Returns array of inserted rows, or null if error.
  * You can modify this to set custom fields in your ledger schema.
  */
-export async function addToLedger(
-  items: ShoppingListItem[]
-): Promise<any[] | null> {
+export async function addToLedger(items: ShoppingListItem[]): Promise<any[] | null> {
   if (!items.length) return [];
+  const supabase = createClient();
+  if (!supabase) return null;
 
-  if (!supabase) {
-    console.warn("Supabase client not initialized. Skipping sync.");
-    return null;
-  }
-
-  // Map ShoppingListItem to ledger schema: item_name, category, quantity, amount
   const payload = items.map((item) => {
     const price = item.manualPrice ?? item.basePrice;
     return {
@@ -142,13 +102,7 @@ export async function addToLedger(
   });
 
   const { data, error } = await supabase.from("ledger").insert(payload).select();
-
-  if (error) {
-    const errorMsg = error instanceof Error ? error.message : JSON.stringify(error, null, 2);
-    console.error("Supabase ledger insert error:", errorMsg);
-    return null;
-  }
-
+  if (error) return null;
   return data;
 }
 
@@ -211,37 +165,18 @@ export async function updateInventoryItemInSupabase(
   id: string,
   updates: { name: string; category: string; basePrice: number; unit?: string }
 ): Promise<InventoryItem | null> {
-  if (!supabase) {
-    console.warn("Supabase client not initialized. Skipping sync.");
-    return null;
-  }
-
-  const payload: any = {
-    name: updates.name,
-    category: updates.category,
-    base_price: updates.basePrice,
-    unit: updates.unit,
-  };
+  const supabase = createClient();
+  if (!supabase) return null;
 
   const { data, error } = await supabase
     .from("inventory")
-    .update(payload)
+    .update({ name: updates.name, category: updates.category, base_price: updates.basePrice, unit: updates.unit })
     .eq("id", id)
     .select()
     .single();
 
-  if (error) {
-    const errorMsg = error instanceof Error ? error.message : JSON.stringify(error, null, 2);
-    console.error("Supabase update error:", errorMsg);
-    return null;
-  }
+  if (error || !data) return null;
 
-  if (!data) {
-    console.error("Supabase update returned no data");
-    return null;
-  }
-
-  // Map snake_case back to camelCase
   return {
     id: data.id,
     name: data.name,
@@ -298,10 +233,76 @@ export function deleteInventoryItem(id: string): void {
   });
 }
 
-/**
- * The following SHOPPING LIST operations remain local by default (for UI/instant updates).
- * You can optionally also sync these with Supabase if you want a multi-device experience.
- */
+// ── Shopping List helpers ───────────────────────────────────────────────────
+
+/** Fetch active shopping list from Supabase (used on page load). */
+export async function fetchShoppingListFromSupabase(): Promise<ShoppingListItem[]> {
+  const supabase = createClient();
+  if (!supabase) return getShoppingList();
+
+  const { data, error } = await supabase
+    .from("shopping_list")
+    .select("*")
+    .order("sort_order", { ascending: true });
+
+  if (error || !data) return getShoppingList();
+
+  const items: ShoppingListItem[] = data.map((row: any) => ({
+    id: row.id,
+    inventoryItemId: row.inventory_item_id,
+    name: row.name,
+    category: row.category,
+    basePrice: parseFloat(row.base_price) || 0,
+    manualPrice: row.manual_price != null ? parseFloat(row.manual_price) : undefined,
+    lastPaidPrice: row.last_paid_price != null ? parseFloat(row.last_paid_price) : undefined,
+    quantity: parseFloat(row.quantity) || 1,
+    unit: row.unit,
+    baseUnit: row.base_unit,
+    convertedQuantity: row.converted_quantity != null ? parseFloat(row.converted_quantity) : undefined,
+    note: row.note,
+    purchased: row.purchased,
+  }));
+
+  saveShoppingList(items); // sync to local cache
+  return items;
+}
+
+/** Upsert a shopping list item to Supabase (fire-and-forget helper). */
+function syncItemToSupabase(item: ShoppingListItem, sortOrder: number): void {
+  const supabase = createClient();
+  if (!supabase) return;
+
+  const payload = {
+    id: item.id,
+    inventory_item_id: item.inventoryItemId,
+    name: item.name,
+    category: item.category,
+    base_price: item.basePrice,
+    manual_price: item.manualPrice ?? null,
+    last_paid_price: item.lastPaidPrice ?? null,
+    quantity: item.quantity,
+    unit: item.unit ?? null,
+    base_unit: item.baseUnit ?? null,
+    converted_quantity: item.convertedQuantity ?? null,
+    note: item.note ?? null,
+    purchased: item.purchased,
+    sort_order: sortOrder,
+    updated_at: new Date().toISOString(),
+  };
+
+  supabase
+    .from("shopping_list")
+    .upsert(payload, { onConflict: "id" })
+    .then(({ error }) => { if (error) console.warn("Shopping list sync error:", error.message); });
+}
+
+/** Delete a shopping list item from Supabase. */
+function deleteItemFromSupabase(id: string): void {
+  const supabase = createClient();
+  if (!supabase) return;
+  supabase.from("shopping_list").delete().eq("id", id)
+    .then(({ error }) => { if (error) console.warn("Shopping list delete error:", error.message); });
+}
 
 export function getShoppingList(): ShoppingListItem[] {
   if (typeof window === "undefined") return [];
@@ -326,8 +327,6 @@ export function addToShoppingList(
   const quantity = options?.quantity ?? 1;
   const selectedUnit = options?.unit ?? inventoryItem.unit ?? "pc";
   const baseUnit = inventoryItem.unit ?? "pc";
-
-  // Calculate converted quantity for price calculation
   const convertedQty = selectedUnit === baseUnit
     ? quantity
     : (convertQuantity(quantity, selectedUnit, baseUnit) ?? quantity);
@@ -337,6 +336,8 @@ export function addToShoppingList(
     existing.unit = selectedUnit;
     existing.convertedQuantity = (existing.convertedQuantity ?? existing.quantity) + convertedQty;
     saveShoppingList(shoppingList);
+    const idx = shoppingList.indexOf(existing);
+    syncItemToSupabase(existing, idx);
     return existing;
   }
 
@@ -355,6 +356,7 @@ export function addToShoppingList(
   };
   shoppingList.push(newItem);
   saveShoppingList(shoppingList);
+  syncItemToSupabase(newItem, shoppingList.length - 1);
   return newItem;
 }
 
@@ -362,6 +364,7 @@ export function removeFromShoppingList(id: string): void {
   const shoppingList = getShoppingList();
   const filtered = shoppingList.filter((item) => item.id !== id);
   saveShoppingList(filtered);
+  deleteItemFromSupabase(id);
 }
 
 export function togglePurchased(id: string): void {
@@ -370,19 +373,15 @@ export function togglePurchased(id: string): void {
   if (index !== -1) {
     const item = shoppingList[index];
     item.purchased = !item.purchased;
-
-    // Remove item from current position
     shoppingList.splice(index, 1);
-
     if (item.purchased) {
-      // Move to bottom if purchased
       shoppingList.push(item);
     } else {
-      // Move to top if unpurchased
       shoppingList.unshift(item);
     }
-
     saveShoppingList(shoppingList);
+    const newIdx = shoppingList.indexOf(item);
+    syncItemToSupabase(item, newIdx);
   }
 }
 
@@ -391,20 +390,18 @@ export function updateQuantity(id: string, quantity: number): void {
   const item = shoppingList.find((item) => item.id === id);
   if (item) {
     item.quantity = Math.max(1, quantity);
-
-    // Recalculate converted quantity if units differ
     if (item.unit && item.baseUnit && item.unit !== item.baseUnit) {
       const converted = convertQuantity(item.quantity, item.unit, item.baseUnit);
       item.convertedQuantity = converted ?? item.quantity;
     } else {
       item.convertedQuantity = item.quantity;
     }
-
     saveShoppingList(shoppingList);
+    const idx = shoppingList.indexOf(item);
+    syncItemToSupabase(item, idx);
   }
 }
 
-/** Updates only manualPrice. Does not touch basePrice. Pass undefined to clear the override. */
 export function updateItemPrice(id: string, price: number | undefined): void {
   const shoppingList = getShoppingList();
   const item = shoppingList.find((item) => item.id === id);
@@ -415,6 +412,8 @@ export function updateItemPrice(id: string, price: number | undefined): void {
     item.manualPrice = price;
   }
   saveShoppingList(shoppingList);
+  const idx = shoppingList.indexOf(item);
+  syncItemToSupabase(item, idx);
 }
 
 export function updateItemUnit(id: string, unit: string): void {
@@ -422,16 +421,15 @@ export function updateItemUnit(id: string, unit: string): void {
   const item = shoppingList.find((item) => item.id === id);
   if (item) {
     item.unit = unit;
-
-    // Recalculate converted quantity with new unit
     if (item.baseUnit && item.unit !== item.baseUnit) {
       const converted = convertQuantity(item.quantity, item.unit, item.baseUnit);
       item.convertedQuantity = converted ?? item.quantity;
     } else {
       item.convertedQuantity = item.quantity;
     }
-
     saveShoppingList(shoppingList);
+    const idx = shoppingList.indexOf(item);
+    syncItemToSupabase(item, idx);
   }
 }
 
@@ -441,9 +439,17 @@ export function updateItemNote(id: string, note: string): void {
   if (item) {
     item.note = note;
     saveShoppingList(shoppingList);
+    const idx = shoppingList.indexOf(item);
+    syncItemToSupabase(item, idx);
   }
 }
 
 export function clearShoppingList(): void {
+  const supabase = createClient();
   saveShoppingList([]);
+  // Delete all rows for this user in Supabase
+  if (supabase) {
+    supabase.from("shopping_list").delete().neq("id", "00000000-0000-0000-0000-000000000000")
+      .then(({ error }) => { if (error) console.warn("Shopping list clear error:", error.message); });
+  }
 }

@@ -315,7 +315,6 @@ export function recordCorrection(
         const trimmed = corrections.slice(-200)
         localStorage.setItem(CORRECTION_STORAGE_KEY, JSON.stringify(trimmed))
 
-        console.log(`📝 Category correction recorded: "${predictedCategory}" → "${actualCategory}"`)
     } catch (err) {
         console.warn('Failed to save category correction:', err)
     }

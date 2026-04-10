@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 
 import { BillTracker } from "@/components/bill-tracker";
@@ -32,12 +32,13 @@ import {
   updateItemNote,
   clearShoppingList,
   fetchInventoryFromSupabase,
+  fetchShoppingListFromSupabase,
   addInventoryItemToSupabase,
 } from "@/lib/shopping-store";
 
 export default function ShopListApp() {
   const router = useRouter();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
   const [currentView, setCurrentView] = useState<ViewMode>("dashboard");
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [shoppingList, setShoppingList] = useState<ShoppingListItem[]>([]);
@@ -64,7 +65,6 @@ export default function ShopListApp() {
         const code = params.get('code');
 
         if (code) {
-          console.log("Detecting auth code, redirecting to callback for server-side exchange...");
           const next = params.get('next') || '/';
           router.push(`/auth/callback?code=${code}&next=${next}`);
           return;
@@ -89,24 +89,24 @@ export default function ShopListApp() {
       try {
         const dbInventory = await fetchInventoryFromSupabase();
         if (dbInventory.length > 0) {
-          // If we have data from database, use it and sync to localStorage
           setInventory(dbInventory);
           saveInventory(dbInventory);
         } else {
-          // Fallback to localStorage if database is empty
           setInventory(getInventory());
         }
-      } catch (error) {
-        console.error("Failed to load inventory from database:", error);
-        // Fallback to localStorage on error
+      } catch {
         setInventory(getInventory());
       } finally {
         setIsLoaded(true);
       }
 
-      // Always load shopping list from localStorage, regardless of database fetch success/failure
-      // This ensures shopping list is restored even if database fetch fails
-      setShoppingList(getShoppingList());
+      // Load shopping list from Supabase (falls back to localStorage on error)
+      try {
+        const dbList = await fetchShoppingListFromSupabase();
+        setShoppingList(dbList);
+      } catch {
+        setShoppingList(getShoppingList());
+      }
     };
 
     loadData();
@@ -166,17 +166,8 @@ export default function ShopListApp() {
     const shoppingItems = getShoppingList();
     const updated = shoppingItems.filter((item) => item.inventoryItemId !== id);
     if (updated.length !== shoppingItems.length) {
-      clearShoppingList();
-      for (const item of updated) {
-        addToShoppingList({
-          id: item.inventoryItemId,
-          name: item.name,
-          category: item.category,
-          basePrice: item.basePrice,
-          createdAt: new Date(),
-        });
-      }
-      setShoppingList(getShoppingList());
+      saveShoppingList(updated);
+      setShoppingList(updated);
     }
   }, []);
 

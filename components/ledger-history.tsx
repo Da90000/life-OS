@@ -55,6 +55,8 @@ import { FloatingActionBtn } from "@/components/ui/fab";
 import { Badge } from "@/components/ui/badge";
 import { TransactionCard } from "@/components/ui/transaction-card";
 import { UnifiedTransactionDialog, type TransactionData } from "@/components/unified-transaction-dialog";
+import { DebtPaymentDialog } from "@/components/ledger/debt-payment-dialog";
+import { EditTransactionDialog } from "@/components/ledger/edit-transaction-dialog";
 
 function formatDate(iso: string): string {
   try {
@@ -99,23 +101,13 @@ export function LedgerHistory() {
   const [expenseDate, setExpenseDate] = useState(() => new Date().toISOString().split("T")[0]!);
   const [expenseSaving, setExpenseSaving] = useState(false);
 
-  // Record Payment Dialog
-  const [paymentOpen, setPaymentOpen] = useState(false);
-  const [paymentDebtId, setPaymentDebtId] = useState<string | null>(null);
-  const [paymentAmount, setPaymentAmount] = useState("");
-  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().split("T")[0]!);
-  const [paymentNote, setPaymentNote] = useState("");
-  const [paymentSaving, setPaymentSaving] = useState(false);
-
-  // Edit Transaction Dialog
+  // Edit Dialog
   const [editOpen, setEditOpen] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState<LedgerEntry | null>(null);
-  const [editItemName, setEditItemName] = useState("");
-  const [editAmount, setEditAmount] = useState("");
-  const [editCategory, setEditCategory] = useState("");
-  const [editDate, setEditDate] = useState("");
-  const [editEntityName, setEditEntityName] = useState("");
-  const [editSaving, setEditSaving] = useState(false);
+
+  // Payment Dialog
+  const [paymentOpen, setPaymentOpen] = useState(false);
+  const [paymentDebtId, setPaymentDebtId] = useState<string | null>(null);
 
   const loadData = async () => {
     setLoading(true);
@@ -277,115 +269,14 @@ export function LedgerHistory() {
     }
   };
 
-  const handleOpenPaymentDialog = (debtId: string, remaining: number) => {
+  const handleOpenPaymentDialog = (debtId: string) => {
     setPaymentDebtId(debtId);
-    setPaymentAmount(remaining > 0 ? remaining.toFixed(2) : "");
-    setPaymentDate(new Date().toISOString().split("T")[0]!);
-    setPaymentNote("");
     setPaymentOpen(true);
-  };
-
-  const handleRecordPayment = async () => {
-    if (!paymentDebtId || !paymentAmount) {
-      toast({ title: "Enter payment amount", variant: "destructive" });
-      return;
-    }
-
-    const amount = Number.parseFloat(paymentAmount);
-    if (!Number.isFinite(amount) || amount <= 0) {
-      toast({ title: "Enter valid payment amount", variant: "destructive" });
-      return;
-    }
-
-    setPaymentSaving(true);
-    try {
-      const { success, error, offline } = await addDebtPayment(
-        paymentDebtId,
-        amount,
-        paymentNote.trim() || undefined,
-        paymentDate ? new Date(paymentDate + "T23:59:59").toISOString() : undefined
-      );
-
-      if (success) {
-        toast({
-          title: offline ? "Saved (Offline)" : "Payment recorded successfully",
-          description: offline ? "Payment saved locally and will sync when online." : undefined
-        });
-        setPaymentOpen(false);
-        setPaymentDebtId(null);
-        setPaymentAmount("");
-        setPaymentNote("");
-        await loadData();
-      } else {
-        toast({
-          title: "Failed to record payment",
-          description: error instanceof Error ? error.message : String(error),
-          variant: "destructive",
-        });
-      }
-    } finally {
-      setPaymentSaving(false);
-    }
   };
 
   const handleEditClick = (transaction: LedgerEntry) => {
     setEditingTransaction(transaction);
-    setEditItemName(transaction.itemName);
-    setEditAmount(String(transaction.amount));
-    setEditCategory(transaction.category);
-    setEditEntityName(transaction.entity_name || "");
-    // Convert ISO date to YYYY-MM-DD format for input
-    try {
-      const dateObj = new Date(transaction.date);
-      setEditDate(dateObj.toISOString().split("T")[0] || "");
-    } catch {
-      setEditDate("");
-    }
     setEditOpen(true);
-  };
-
-  const handleSaveEdit = async () => {
-    if (!editingTransaction) return;
-
-    const amount = Number.parseFloat(editAmount);
-    if (!editItemName.trim() || !Number.isFinite(amount) || amount <= 0 || !editCategory) {
-      toast({ title: "Enter valid values", variant: "destructive" });
-      return;
-    }
-
-    setEditSaving(true);
-    try {
-      const updates: any = {
-        item_name: editItemName.trim(),
-        category: editCategory,
-        amount: amount,
-      };
-
-      if (editDate) {
-        updates.created_at = new Date(editDate + "T23:59:59").toISOString();
-      }
-
-      if (editEntityName.trim()) {
-        updates.entity_name = editEntityName.trim();
-      }
-
-      const { success, error } = await updateTransaction(editingTransaction.id, updates);
-
-      if (success) {
-        toast({ title: "Transaction updated successfully" });
-        setEditOpen(false);
-        setEditingTransaction(null);
-        await loadData();
-      } else {
-        toast({
-          title: "Failed to update transaction",
-          description: error instanceof Error ? error.message : String(error),
-          variant: "destructive",
-        });
-      }
-    } finally {
-      setEditSaving(false);
-    }
   };
 
   const handleDeleteClick = async (transaction: LedgerEntry) => {
@@ -599,7 +490,7 @@ export function LedgerHistory() {
           </div>
           <div className="flex items-center gap-2">
             {!isSettled && (
-              <Button size="sm" variant="outline" onClick={() => handleOpenPaymentDialog(r.id, remaining)} className="h-8 shadow-sm">
+              <Button size="sm" variant="outline" onClick={() => handleOpenPaymentDialog(r.id)} className="h-8 shadow-sm">
                 <CreditCard className="w-3.5 h-3.5 mr-2" /> Pay
               </Button>
             )}
@@ -707,7 +598,7 @@ export function LedgerHistory() {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => handleOpenPaymentDialog(r.id, remaining)}
+                onClick={() => handleOpenPaymentDialog(r.id)}
                 className="mt-2 h-7 gap-1 text-[10px] uppercase font-bold tracking-wider"
               >
                 Pay
@@ -1189,239 +1080,29 @@ export function LedgerHistory() {
         </DialogContent>
       </Dialog>
 
-      {/* Record Payment Dialog */}
-      <Dialog
-        open={paymentOpen}
-        onOpenChange={(open) => {
-          if (!open && !paymentSaving) {
-            setPaymentDebtId(null);
-            setPaymentAmount("");
-            setPaymentNote("");
-            setPaymentDate(new Date().toISOString().split("T")[0]!);
-          }
-          setPaymentOpen(open);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Record Payment</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="payment-amount">Amount Paid ({currencySymbol})</Label>
-              <Input
-                id="payment-amount"
-                type="number"
-                step="0.01"
-                min="0"
-                placeholder="e.g., 300.00"
-                value={paymentAmount}
-                onChange={(e) => setPaymentAmount(e.target.value)}
-                disabled={paymentSaving}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="payment-date">Date</Label>
-              <Input
-                id="payment-date"
-                type="date"
-                value={paymentDate}
-                onChange={(e) => setPaymentDate(e.target.value)}
-                disabled={paymentSaving}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="payment-note">Note (Optional)</Label>
-              <Textarea
-                id="payment-note"
-                placeholder="e.g., First installment payment"
-                value={paymentNote}
-                onChange={(e) => setPaymentNote(e.target.value)}
-                disabled={paymentSaving}
-                rows={2}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setPaymentOpen(false)}
-              disabled={paymentSaving}
-            >
-              Cancel
-            </Button>
-            <Button onClick={handleRecordPayment} disabled={paymentSaving}>
-              {paymentSaving ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Saving...
-                </>
-              ) : (
-                "Save Payment"
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Edit Transaction Dialog */}
-      <Dialog
-        open={editOpen}
-        onOpenChange={(open) => {
-          if (!open && !editSaving) {
-            setEditingTransaction(null);
-            setEditItemName("");
-            setEditAmount("");
-            setEditCategory("");
-            setEditDate("");
-            setEditEntityName("");
-          }
-          setEditOpen(open);
-        }}
-      >
-        <DialogContent className="max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Edit Transaction</DialogTitle>
-          </DialogHeader>
-          {editingTransaction && (
-            <div className="space-y-4">
-              {editingTransaction.transaction_type?.startsWith("debt_") && (
-                <div className="rounded-md bg-amber-500/10 border border-amber-500/20 p-3">
-                  <p className="text-sm text-amber-700 dark:text-amber-400">
-                    ⚠️ Warning: Changing the amount won't affect payments already recorded.
-                  </p>
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <Label htmlFor="edit-name">
-                  {editingTransaction.transaction_type?.startsWith("debt_") ? "Description" : "Item Name"}
-                </Label>
-                <Input
-                  id="edit-name"
-                  placeholder="Enter name"
-                  value={editItemName}
-                  onChange={(e) => setEditItemName(e.target.value)}
-                  disabled={editSaving}
-                />
-              </div>
-
-              {editingTransaction.transaction_type?.startsWith("debt_") && (
-                <div className="space-y-2">
-                  <Label htmlFor="edit-entity">Entity Name</Label>
-                  <Input
-                    id="edit-entity"
-                    placeholder="Who gave/took the money"
-                    value={editEntityName}
-                    onChange={(e) => setEditEntityName(e.target.value)}
-                    disabled={editSaving}
-                  />
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <Label htmlFor="edit-amount">Amount ({currencySymbol})</Label>
-                <Input
-                  id="edit-amount"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  placeholder="Enter amount"
-                  value={editAmount}
-                  onChange={(e) => setEditAmount(e.target.value)}
-                  disabled={editSaving}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="edit-category">Category</Label>
-                <Select value={editCategory} onValueChange={setEditCategory} disabled={editSaving}>
-                  <SelectTrigger id="edit-category">
-                    <SelectValue placeholder="Select a category" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {editingTransaction.transaction_type === "income" ? (
-                      <>
-                        <SelectItem value="Income">Income</SelectItem>
-                        <SelectItem value="Salary">Salary</SelectItem>
-                        <SelectItem value="Bonus">Bonus</SelectItem>
-                        <SelectItem value="Gift">Gift</SelectItem>
-                        <SelectItem value="Other">Other</SelectItem>
-                      </>
-                    ) : editingTransaction.transaction_type?.startsWith("debt_") ? (
-                      <SelectItem value="Debt">Debt</SelectItem>
-                    ) : (
-                      <>
-                        <SelectItem value="Food">Food</SelectItem>
-                        <SelectItem value="Transport">Transport</SelectItem>
-                        <SelectItem value="Utilities">Utilities</SelectItem>
-                        <SelectItem value="Health">Health</SelectItem>
-                        <SelectItem value="Entertainment">Entertainment</SelectItem>
-                        <SelectItem value="Shopping">Shopping</SelectItem>
-                        <SelectItem value="Other">Other</SelectItem>
-                      </>
-                    )}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="edit-date">Date</Label>
-                <Input
-                  id="edit-date"
-                  type="date"
-                  value={editDate}
-                  onChange={(e) => setEditDate(e.target.value)}
-                  disabled={editSaving}
-                />
-              </div>
-            </div>
-          )}
-          <DialogFooter className="flex-col gap-2 sm:flex-row">
-            <Button
-              variant="outline"
-              className="text-destructive hover:bg-destructive/10 hover:text-destructive w-full sm:w-auto sm:mr-auto"
-              onClick={() => {
-                setEditOpen(false);
-                if (editingTransaction) {
-                  handleDeleteClick(editingTransaction);
-                }
-              }}
-              disabled={editSaving}
-            >
-              <Trash2 className="mr-2 h-4 w-4" />
-              Delete Entry
-            </Button>
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                onClick={() => setEditOpen(false)}
-                disabled={editSaving}
-                className="flex-1 sm:flex-none"
-              >
-                Cancel
-              </Button>
-              <Button onClick={handleSaveEdit} disabled={editSaving} className="flex-1 sm:flex-none">
-                {editSaving ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Saving...
-                  </>
-                ) : (
-                  "Save Changes"
-                )}
-              </Button>
-            </div>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Unified Transaction Dialog (NEW UX) */}
+      {/* Unified Transaction Dialog */}
       <UnifiedTransactionDialog
         isOpen={unifiedDialogOpen}
         onClose={() => setUnifiedDialogOpen(false)}
         onSubmit={handleUnifiedDialogSubmit}
         initialType={unifiedDialogType}
+      />
+
+      {/* Debt Payment Dialog (extracted sub-component) */}
+      <DebtPaymentDialog
+        open={paymentOpen}
+        debtId={paymentDebtId}
+        onOpenChange={setPaymentOpen}
+        onSuccess={loadData}
+      />
+
+      {/* Edit Transaction Dialog (extracted sub-component) */}
+      <EditTransactionDialog
+        open={editOpen}
+        transaction={editingTransaction}
+        onOpenChange={setEditOpen}
+        onSuccess={loadData}
+        onDelete={handleDeleteClick}
       />
 
       {/* Floating Action Button for Mobile */}

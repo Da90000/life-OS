@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { format } from "date-fns";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import {
@@ -50,15 +50,8 @@ import { useDashboardStore } from "@/lib/dashboard-store";
 import type { ViewMode } from "@/lib/types";
 import { useCurrency } from "@/contexts/currency-context";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useState } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { addTransaction } from "@/lib/ledger-store";
-import { CATEGORIES } from "@/lib/types";
 import { UnifiedTransactionDialog, type TransactionData } from "@/components/unified-transaction-dialog";
+import { NotificationCenter } from "@/components/notification-center";
 
 interface DashboardViewProps {
   onNavigate: (mode: ViewMode) => void;
@@ -104,12 +97,12 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
     rawLedger
   } = useDashboardStore();
 
-  const [isTransactionOpen, setIsTransactionOpen] = useState(false);
-  const [transactionType, setTransactionType] = useState<"income" | "expense" | "debt">("expense");
   const router = useRouter();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
   const { theme, setTheme } = useTheme();
   const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [isTransactionOpen, setIsTransactionOpen] = useState(false);
+  const [transactionType, setTransactionType] = useState<"income" | "expense" | "debt">("expense");
   const [isBalanceHidden, setIsBalanceHidden] = useState<boolean>(() => {
     if (typeof window !== "undefined") {
       return localStorage.getItem("isBalanceHidden") === "true";
@@ -145,14 +138,21 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
   };
 
   const handleExport = () => {
-    // Generate CSV content
+    const escapeCSV = (value: string | number): string => {
+      const str = String(value);
+      if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return str;
+    };
+
     const headers = ["Date", "Item", "Category", "Type", "Amount"];
     const rows = recentTransactions.map(t => [
-      format(new Date(t.created_at), "yyyy-MM-dd"),
-      t.item_name || "",
-      t.category || "",
-      t.transaction_type || "expense",
-      t.amount.toString()
+      escapeCSV(format(new Date(t.created_at), "yyyy-MM-dd")),
+      escapeCSV(t.item_name || ""),
+      escapeCSV(t.category || ""),
+      escapeCSV(t.transaction_type || "expense"),
+      escapeCSV(t.amount)
     ]);
 
     const csvContent = [
@@ -160,7 +160,6 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
       ...rows.map(row => row.join(","))
     ].join("\n");
 
-    // Create and trigger download
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -170,10 +169,6 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-  };
-
-  const calculateBalance = () => {
-    // Helper to refresh data if needed, but fetchDashboardData covers it.
   };
 
   const handleUnifiedTransactionSubmit = async (data: TransactionData) => {
@@ -277,10 +272,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                 />
               </div>
 
-              <button className="relative w-10 h-10 flex items-center justify-center hover:bg-muted rounded-xl transition-all">
-                <Bell className="w-5 h-5 text-muted-foreground" />
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-emerald-500 rounded-full ring-2 ring-white"></span>
-              </button>
+              <NotificationCenter />
 
 
 

@@ -135,7 +135,7 @@ function updateLocalInventoryPrices(items: ShoppingListItem[]): void {
 
   if (updated) {
     localStorage.setItem(INVENTORY_KEY, JSON.stringify(inventory));
-    console.log(`✅ Updated ${items.length} inventory lastPaidPrice in local storage`);
+
   }
 }
 
@@ -156,7 +156,7 @@ export function addToLedger(items: ShoppingListItem[]): void {
   });
 
   localStorage.setItem(LEDGER_KEY, JSON.stringify([...currentLedger, ...newEntries]));
-  console.log(`✅ Logged ${newEntries.length} items to Ledger`);
+
 
   // Update local inventory prices
   updateLocalInventoryPrices(items);
@@ -209,7 +209,7 @@ async function updateInventoryPricesInSupabase(
     return { success: false, error: errors[0].error };
   }
 
-  console.log(`✅ Updated ${priceUpdates.size} inventory last_paid_price in Supabase`);
+
   return { success: true, error: null };
 }
 
@@ -384,46 +384,61 @@ export async function fetchLedger(filters?: {
 
     if (error) throw error;
 
-    // Process Supabase Data
-    const serverEntries = await Promise.all(
-      (data || []).map(async (row: any) => {
-        const entry: LedgerEntry = {
-          id: String(row.id ?? ""),
-          date: String(row.created_at ?? ""),
-          itemName: String(row.item_name ?? ""),
-          category: String(row.category ?? ""),
-          amount: Number(row.amount) || 0,
-          quantity: Number(row.quantity) || 1,
-          transaction_type: row.transaction_type as TransactionType | undefined,
-          entity_name: row.entity_name ? String(row.entity_name) : undefined,
-          is_settled: row.is_settled === true,
-        };
+    // Process Supabase Data — build entries without payments first
+    const serverEntries: LedgerEntry[] = (data || []).map((row: any) => ({
+      id: String(row.id ?? ""),
+      date: String(row.created_at ?? ""),
+      itemName: String(row.item_name ?? ""),
+      category: String(row.category ?? ""),
+      amount: Number(row.amount) || 0,
+      quantity: Number(row.quantity) || 1,
+      transaction_type: row.transaction_type as TransactionType | undefined,
+      entity_name: row.entity_name ? String(row.entity_name) : undefined,
+      is_settled: row.is_settled === true,
+      payments: [],
+    }));
 
-        // Fetch payments for debt items
-        if (entry.transaction_type?.startsWith("debt_")) {
-          try {
-            const { data: payments, error: paymentsError } = await supabase
-              .from("debt_payments")
-              .select("id, ledger_id, amount, note, payment_date")
-              .eq("ledger_id", entry.id)
-              .order("payment_date", { ascending: true });
+    // Batch-fetch ALL debt payments in a single query (fixes N+1)
+    const debtIds = serverEntries
+      .filter(e => e.transaction_type?.startsWith("debt_"))
+      .map(e => e.id);
 
-            if (!paymentsError && payments) {
-              entry.payments = payments.map((p: any) => ({
-                id: String(p.id ?? ""),
-                ledger_id: String(p.ledger_id ?? ""),
-                amount: Number(p.amount) || 0,
-                note: p.note ? String(p.note) : undefined,
-                payment_date: String(p.payment_date ?? ""),
-              }));
+    if (debtIds.length > 0) {
+      try {
+        const { data: allPayments, error: paymentsError } = await supabase
+          .from("debt_payments")
+          .select("id, ledger_id, amount, note, payment_date")
+          .in("ledger_id", debtIds)
+          .order("payment_date", { ascending: true });
+
+        if (!paymentsError && allPayments) {
+          // Group payments by ledger_id
+          const paymentsByLedger = new Map<string, DebtPayment[]>();
+          allPayments.forEach((p: any) => {
+            const arr = paymentsByLedger.get(p.ledger_id) ?? [];
+            arr.push({
+              id: String(p.id ?? ""),
+              ledger_id: String(p.ledger_id ?? ""),
+              amount: Number(p.amount) || 0,
+              note: p.note ? String(p.note) : undefined,
+              payment_date: String(p.payment_date ?? ""),
+            });
+            paymentsByLedger.set(p.ledger_id, arr);
+          });
+
+          // Attach payments to matching entries
+          serverEntries.forEach(entry => {
+            if (entry.transaction_type?.startsWith("debt_")) {
+              entry.payments = paymentsByLedger.get(entry.id) ?? [];
             }
-          } catch (err) {
-            console.warn("Could not fetch debt payments:", err);
-          }
+          });
         }
-        return entry;
-      })
-    );
+      } catch (err) {
+        console.warn("Could not batch-fetch debt payments:", err);
+      }
+    }
+
+
 
     // 3. Success: Update Cache and Return Merged Data
     // We only update cache with server data, not queued items (queue is applied on read)

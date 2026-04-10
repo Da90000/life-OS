@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
+import { encryptValue, decryptValue } from "@/lib/crypto-utils";
 
 export interface CurrencySettings {
   currencySymbol: string;
@@ -164,26 +165,7 @@ export async function updateCurrency(
   }
 }
 
-/**
- * Simple obfuscation for API key (Client-side deterrent only).
- */
-function obfuscateApiKey(key: string): string {
-  if (!key) return "";
-  try {
-    return btoa(key);
-  } catch (e) {
-    return key;
-  }
-}
 
-function deobfuscateApiKey(key: string): string {
-  if (!key) return "";
-  try {
-    return atob(key);
-  } catch (e) {
-    return key;
-  }
-}
 
 /**
  * Fetches AI settings from Supabase ai_settings table.
@@ -207,7 +189,7 @@ export async function fetchAiSettings(): Promise<AiSettings> {
 
     return {
       provider: data.provider || DEFAULT_AI_SETTINGS.provider,
-      apiKey: deobfuscateApiKey(data.api_key || ""),
+      apiKey: await decryptValue(data.api_key || ""),
       model: data.model_name || DEFAULT_AI_SETTINGS.model,
     };
   } catch (error) {
@@ -242,7 +224,7 @@ export async function saveAiSettings(
         {
           user_id: user.id,
           provider,
-          api_key: obfuscateApiKey(apiKey),
+          api_key: await encryptValue(apiKey),
           model_name: model,
         },
         { onConflict: "user_id" }
@@ -271,20 +253,4 @@ export function formatPrice(amount: number): string {
   return `${DEFAULT_CURRENCY.currencySymbol}${amount.toFixed(2)}`;
 }
 
-/**
- * React hook to use currency settings in components.
- * Returns currency symbol and formatPrice function.
- */
-export function useCurrency() {
-  // This is a simplified version - in practice, you'd use React Context
-  // or a state management library. For now, components will call fetchCurrencySettings
-  // and manage state locally, or we'll create a Context Provider.
-  return {
-    formatPrice: (amount: number, symbol?: string) => {
-      const sym = symbol || DEFAULT_CURRENCY.currencySymbol;
-      return `${sym}${amount.toFixed(2)}`;
-    },
-    currencySymbol: DEFAULT_CURRENCY.currencySymbol,
-    currencyCode: DEFAULT_CURRENCY.currencyCode,
-  };
-}
+// useCurrency hook is exported from @/contexts/currency-context — do not duplicate here.

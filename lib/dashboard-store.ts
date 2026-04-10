@@ -121,11 +121,17 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
     try {
       if (!supabase) throw new Error("Supabase client not initialized");
 
-      // 1. Fetch ALL Ledger Entries
+      // 1. Fetch Ledger Entries (rolling 6-month window for performance)
+      const sixMonthsAgo = new Date();
+      sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
+      const cutoff = sixMonthsAgo.toISOString();
+
       const { data, error } = await supabase
         .from("ledger")
         .select("id, created_at, item_name, category, amount, transaction_type, is_settled")
+        .gte("created_at", cutoff)
         .order("created_at", { ascending: false });
+
 
       if (error) throw error;
 
@@ -183,8 +189,6 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
 
         // Normalize type to ensure strict checking
         const typeRaw = item.transaction_type?.toLowerCase() || "expense";
-        // DEBUG: Log type to verify we are skipping debt for income/expense totals
-        if (Math.random() < 0.05) console.log("Processing Dashboard Item:", item.item_name, "Type:", typeRaw);
 
         // --- Standard Income / Expense (STRICTLY EXCLUDING DEBT) ---
         if (typeRaw === "income") {
@@ -268,29 +272,19 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
       // This overrides any previous logic to ensure absolute accuracy for the Monthly Cards.
       // We explicitly filter for 'income'/'expense' types (normalizing case) AND strict date match.
 
-      const nowStrict = new Date();
-      const dayOfMonth = nowStrict.getDate();
-      const currentMonthPrefix = nowStrict.toISOString().substring(0, 7); // e.g. "2026-02"
-      const useAllTime = dayOfMonth <= 5; // Use ALL data if first 5 days
-
-      const isRelevantDate = (dateStr: string) => {
-        if (useAllTime) return true;
-        return dateStr?.startsWith(currentMonthPrefix);
-      };
+      const currentMonthPrefix = new Date().toISOString().substring(0, 7); // e.g. "2026-04"
 
       const monthlyIncomeStrict = ledger
-        .filter(item => (item.transaction_type?.toLowerCase() === "income") && isRelevantDate(item.created_at))
+        .filter(item => (item.transaction_type?.toLowerCase() === "income") && item.created_at?.startsWith(currentMonthPrefix))
         .reduce((sum, item) => sum + item.amount, 0);
 
       const monthlyExpenseStrict = ledger
-        .filter(item => (item.transaction_type?.toLowerCase() === "expense") && isRelevantDate(item.created_at))
+        .filter(item => (item.transaction_type?.toLowerCase() === "expense") && item.created_at?.startsWith(currentMonthPrefix))
         .reduce((sum, item) => sum + item.amount, 0);
 
-      // Overwrite the loop variables
+      // Apply strict monthly values
       monthlyIncome = monthlyIncomeStrict;
       monthlyExpense = monthlyExpenseStrict;
-
-      console.log("DEBUG: Final Stats (Soft Start Mode:", useAllTime, ") -> Income:", monthlyIncome, "Expense:", monthlyExpense);
 
       // Cash Balance Calculation (Strictly Cash Flow)
       // User Request: Add Debt Taken (Cash In), Subtract Debt Given (Cash Out)

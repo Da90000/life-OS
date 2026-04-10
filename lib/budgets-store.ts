@@ -1,4 +1,4 @@
-import { supabase } from "@/lib/supabase";
+import { createClient } from "@/lib/supabase/client";
 
 export interface CategoryBudget {
     id: string;
@@ -8,6 +8,7 @@ export interface CategoryBudget {
 }
 
 export async function fetchBudgets(): Promise<CategoryBudget[]> {
+    const supabase = createClient();
     if (!supabase) return [];
 
     const { data, error } = await supabase
@@ -24,33 +25,18 @@ export async function fetchBudgets(): Promise<CategoryBudget[]> {
 }
 
 export async function upsertBudget(category: string, amount: number): Promise<{ success: boolean; error: unknown }> {
+    const supabase = createClient();
     if (!supabase) return { success: false, error: new Error("Supabase not initialized") };
 
-    // Check if budget exists for this category
-    const { data: existing } = await supabase
+    const { error } = await supabase
         .from("budgets")
-        .select("id")
-        .eq("category", category)
-        .single();
+        .upsert({ category, amount }, { onConflict: "category" });
 
-    let error;
-    if (existing) {
-        const { error: updateError } = await supabase
-            .from("budgets")
-            .update({ amount })
-            .eq("id", existing.id);
-        error = updateError;
-    } else {
-        const { error: insertError } = await supabase
-            .from("budgets")
-            .insert({ category, amount });
-        error = insertError;
-    }
-
-    return { success: !error, error };
+    return { success: !error, error: error ?? null };
 }
 
 export async function deleteBudget(id: string): Promise<{ success: boolean; error: unknown }> {
+    const supabase = createClient();
     if (!supabase) return { success: false, error: new Error("Supabase not initialized") };
 
     const { error } = await supabase
@@ -58,5 +44,5 @@ export async function deleteBudget(id: string): Promise<{ success: boolean; erro
         .delete()
         .eq("id", id);
 
-    return { success: !error, error };
+    return { success: !error, error: error ?? null };
 }

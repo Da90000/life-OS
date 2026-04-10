@@ -19,6 +19,8 @@ export class SyncService {
     private static instance: SyncService | null = null
     private isProcessing = false
     private listeners: Array<() => void> = []
+    private boundHandleOnline = this.handleOnline.bind(this)
+    private boundHandleOffline = this.handleOffline.bind(this)
 
     private constructor() {
         if (typeof window !== 'undefined') {
@@ -34,24 +36,19 @@ export class SyncService {
     }
 
     private initialize() {
-        // Set up online/offline event listeners
-        window.addEventListener('online', this.handleOnline.bind(this))
-        window.addEventListener('offline', this.handleOffline.bind(this))
-
-        // Process queue if already online
+        window.addEventListener('online', this.boundHandleOnline)
+        window.addEventListener('offline', this.boundHandleOffline)
         if (navigator.onLine) {
             setTimeout(() => this.processQueue(), 1000)
         }
     }
 
     private handleOnline() {
-        console.log('🟢 Back online - processing queue')
         this.processQueue()
         this.notifyListeners()
     }
 
     private handleOffline() {
-        console.log('🔴 Gone offline')
         this.notifyListeners()
     }
 
@@ -127,8 +124,6 @@ export class SyncService {
         queue.push(pendingAction)
         this.saveQueue(queue)
         this.notifyListeners()
-
-        console.log('📥 Action queued:', pendingAction)
     }
 
     /**
@@ -147,7 +142,6 @@ export class SyncService {
     clearQueue() {
         localStorage.removeItem(QUEUE_KEY)
         this.notifyListeners()
-        console.log('🗑️ Queue cleared')
     }
 
     /**
@@ -156,12 +150,10 @@ export class SyncService {
     async processQueue() {
         // Prevent concurrent processing
         if (this.isProcessing) {
-            console.log('⏳ Queue processing already in progress')
             return
         }
 
         if (!navigator.onLine) {
-            console.log('🔴 Still offline, skipping queue processing')
             return
         }
 
@@ -173,9 +165,8 @@ export class SyncService {
             return
         }
 
-        console.log(`🔄 Processing ${queue.length} queued action(s)`)
-
         const supabase = createClient()
+
         const remainingQueue: PendingAction[] = []
 
         for (const action of queue) {
@@ -215,7 +206,6 @@ export class SyncService {
 
                 // Check if we should retry
                 if (action.retryCount < MAX_RETRIES) {
-                    console.log(`🔁 Retry ${action.retryCount}/${MAX_RETRIES} for action ${action.id}`)
                     remainingQueue.push(action)
                 } else {
                     console.error(`⚠️ Max retries reached for action ${action.id}. Discarding.`)
@@ -228,12 +218,6 @@ export class SyncService {
         this.saveQueue(remainingQueue)
         this.isProcessing = false
         this.notifyListeners()
-
-        if (remainingQueue.length === 0) {
-            console.log('✨ Queue processed successfully - all items synced')
-        } else {
-            console.log(`⏰ ${remainingQueue.length} item(s) remain in queue`)
-        }
     }
 
     /**
@@ -248,8 +232,8 @@ export class SyncService {
      */
     destroy() {
         if (typeof window !== 'undefined') {
-            window.removeEventListener('online', this.handleOnline.bind(this))
-            window.removeEventListener('offline', this.handleOffline.bind(this))
+            window.removeEventListener('online', this.boundHandleOnline)
+            window.removeEventListener('offline', this.boundHandleOffline)
         }
     }
 }
@@ -284,13 +268,10 @@ export async function secureSupabaseCall<T>(
                 !navigator.onLine
 
             if (isNetworkError) {
-                // Add to queue
-                console.log('🌐 Network error detected, queuing action')
                 SyncService.getInstance().addToQueue(queueMetadata)
-
                 return {
                     data: null,
-                    error: null, // Don't return error to caller for queued items
+                    error: null,
                     queued: true,
                 }
             }
@@ -307,9 +288,7 @@ export async function secureSupabaseCall<T>(
 
         // Check if device is offline
         if (!navigator.onLine) {
-            console.log('🌐 Device offline, queuing action')
             SyncService.getInstance().addToQueue(queueMetadata)
-
             return {
                 data: null,
                 error: null,

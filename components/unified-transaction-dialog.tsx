@@ -61,6 +61,7 @@ export function UnifiedTransactionDialog({
     const [entityName, setEntityName] = useState("");
     const [debtType, setDebtType] = useState<"debt_given" | "debt_taken">("debt_given");
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [amountError, setAmountError] = useState<string | null>(null);
 
     // Reset specific fields when tab changes
     const handleTabChange = (tab: TabType) => {
@@ -76,6 +77,7 @@ export function UnifiedTransactionDialog({
         setDate(format(new Date(), "yyyy-MM-dd"));
         setEntityName("");
         setDebtType("debt_given");
+        setAmountError(null);
     };
 
     const handleClose = () => {
@@ -83,8 +85,23 @@ export function UnifiedTransactionDialog({
         onClose();
     };
 
+    const validateAmount = (value: string): string | null => {
+        const num = parseFloat(value);
+        if (!value || isNaN(num)) return "Amount must be a number";
+        if (num <= 0) return "Amount must be greater than zero";
+        if (num > 10_000_000) return "Amount seems too large — please check";
+        return null;
+    };
+
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+
+        const validationError = validateAmount(amount);
+        if (validationError) {
+            setAmountError(validationError);
+            return;
+        }
+        setAmountError(null);
 
         setIsSubmitting(true);
         try {
@@ -243,10 +260,16 @@ export function UnifiedTransactionDialog({
                             min="0"
                             placeholder="0.00"
                             value={amount}
-                            onChange={(e) => setAmount(e.target.value)}
-                            className="bg-input"
+                            onChange={(e) => {
+                                setAmount(e.target.value);
+                                if (amountError) setAmountError(null);
+                            }}
+                            className={cn("bg-input", amountError && "border-destructive focus-visible:ring-destructive")}
                             required
                         />
+                        {amountError && (
+                            <p className="text-xs text-destructive font-medium">{amountError}</p>
+                        )}
                     </div>
 
                     {/* Category (only for expenses) */}
