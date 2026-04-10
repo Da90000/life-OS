@@ -104,7 +104,7 @@ export async function fetchCurrencySettings(): Promise<CurrencySettings> {
       .from("user_settings")
       .select("currency_symbol, currency_code")
       .eq("user_id", user.id)
-      .single();
+      .maybeSingle();
 
     if (error || !data) {
       // If no settings found, return default and optionally create a record
@@ -183,7 +183,7 @@ export async function fetchAiSettings(): Promise<AiSettings> {
       .from("ai_settings")
       .select("provider, api_key, model_name")
       .eq("user_id", user.id)
-      .single();
+      .maybeSingle();
 
     if (error || !data) return DEFAULT_AI_SETTINGS;
 
