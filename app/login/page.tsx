@@ -62,9 +62,9 @@ export default function LoginPage() {
         return;
       }
 
-      // Use environment variable for production URL, fallback to current origin
-      const baseUrl = process.env.NEXT_PUBLIC_APP_URL || window.location.origin;
-      const redirectUrl = `${baseUrl}/auth/callback`;
+      // Always redirect back to the current origin so local dev uses localhost
+      // and production uses the deployed domain automatically
+      const redirectUrl = `${window.location.origin}/auth/callback`;
 
       const { error: signUpError } = await supabase.auth.signUp({
         email,
@@ -92,9 +92,9 @@ export default function LoginPage() {
   const handleGoogleSignIn = async () => {
     setIsLoading(true);
     try {
-      // Use environment variable for production URL, fallback to current origin
-      const baseUrl = process.env.NEXT_PUBLIC_APP_URL || window.location.origin;
-      const redirectUrl = `${baseUrl}/auth/callback`;
+      // Always redirect back to the current origin so local dev uses localhost
+      // and production uses the deployed domain automatically
+      const redirectUrl = `${window.location.origin}/auth/callback`;
 
       await supabase.auth.signInWithOAuth({
         provider: 'google',
