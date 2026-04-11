@@ -49,9 +49,9 @@ export default function ShopListApp() {
   useEffect(() => {
     const checkAuth = async () => {
       try {
-        const { data: { session } } = await supabase.auth.getSession();
+        const { data: { user } } = await supabase.auth.getUser();
 
-        if (session) {
+        if (user) {
           // If we have a session but there's a code in the URL, clean it up
           if (window.location.search.includes('code=')) {
             window.history.replaceState({}, '', window.location.pathname);

@@ -25,14 +25,49 @@ const getSupabaseAdmin = () => {
 };
 
 /**
- * Simple deobfuscation for API key.
+ * Server-side AES-GCM decryption — mirrors the client-side crypto-utils.ts.
+ * Uses the same PBKDF2 salt, info, iterations, and AES-GCM algorithm so that
+ * keys encrypted on the client can be decrypted here on the server.
  */
-function deobfuscateKey(key: string): string {
-    if (!key) return "";
+async function decryptApiKey(encoded: string): Promise<string> {
+    if (!encoded) return "";
     try {
-        return Buffer.from(key, 'base64').toString('utf-8');
+        const crypto = await import("crypto");
+
+        const PBKDF2_SALT = "life-os-salt-v1";
+        const PBKDF2_INFO = "life-os-key-v1";
+        const ITERATIONS = 100_000;
+
+        // Derive the same 256-bit AES key using PBKDF2
+        const keyMaterial = crypto.pbkdf2Sync(
+            PBKDF2_INFO,
+            PBKDF2_SALT,
+            ITERATIONS,
+            32, // 256 bits
+            "sha256"
+        );
+
+        // Decode the Base64-encoded ciphertext (IV prepended to ciphertext)
+        const combined = Buffer.from(encoded, "base64");
+        const iv = combined.subarray(0, 12);
+        const ciphertext = combined.subarray(12);
+
+        // AES-GCM: last 16 bytes of ciphertext are the auth tag
+        const authTag = ciphertext.subarray(ciphertext.length - 16);
+        const encryptedData = ciphertext.subarray(0, ciphertext.length - 16);
+
+        const decipher = crypto.createDecipheriv("aes-256-gcm", keyMaterial, iv);
+        decipher.setAuthTag(authTag);
+
+        const decrypted = Buffer.concat([
+            decipher.update(encryptedData),
+            decipher.final(),
+        ]);
+
+        return decrypted.toString("utf-8");
     } catch (e) {
-        return key;
+        console.error("Failed to decrypt API key:", e);
+        return "";
     }
 }
 
@@ -166,7 +201,7 @@ export async function generateResponse(userQuery: string, userId: string): Promi
             return "I couldn't find your AI configuration. Please set up your API Key and Provider in Settings > AI Configuration.";
         }
 
-        const apiKey = deobfuscateKey(aiSettings.api_key);
+        const apiKey = await decryptApiKey(aiSettings.api_key);
         const provider = aiSettings.provider;
         const model = aiSettings.model_name || "gpt-4-turbo";
 
@@ -306,24 +341,21 @@ Be intelligent: Spot patterns, warn about issues, suggest improvements.`;
     }
 }
 
-// This resolves the local/server URL problem.
-const API_BASE_URL = process.env.NEXT_PUBLIC_INTERNAL_URL || 'http://localhost:3000';
-
 /**
  * AI Service Proxy
  * 
  * This function sends the user's query to the server-side API route.
- * Centralizing the AI logic in the API route allows for robust server-side 
- * logging and secure handling of service role keys.
+ * The API route authenticates via session cookies and extracts the user ID
+ * server-side, so no userId needs to be passed from the client.
  */
-export async function processUserQuery(query: string, userId: string): Promise<string> {
+export async function processUserQuery(query: string): Promise<string> {
     try {
-        const response = await fetch(`${API_BASE_URL}/api/ai/chat`, {
+        const response = await fetch(`/api/ai/chat`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
             },
-            body: JSON.stringify({ query, userId }),
+            body: JSON.stringify({ query }),
         });
 
         if (!response.ok) {
@@ -340,3 +372,4 @@ export async function processUserQuery(query: string, userId: string): Promise<s
         return "I had trouble reaching the server. Please check your connection.";
     }
 }
+

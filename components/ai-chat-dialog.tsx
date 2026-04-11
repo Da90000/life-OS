@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { createClient } from "@/lib/supabase/client";
 import { processUserQuery } from "@/lib/ai-service";
 import ReactMarkdown from "react-markdown";
 import { Send, Sparkles, User, Bot, Loader2 } from "lucide-react";
@@ -44,8 +43,6 @@ interface Message {
 }
 
 export function AiChatDialog({ open, onOpenChange }: AiChatDialogProps) {
-    const supabase = createClient();
-    const [userId, setUserId] = useState<string | null>(null);
     const [messages, setMessages] = useState<Message[]>([
         {
             id: "1",
@@ -57,15 +54,6 @@ export function AiChatDialog({ open, onOpenChange }: AiChatDialogProps) {
     const [isLoading, setIsLoading] = useState(false);
     const scrollRef = useRef<HTMLDivElement>(null);
 
-    // Fetch User ID
-    useEffect(() => {
-        const fetchUser = async () => {
-            const { data: { user } } = await supabase.auth.getUser();
-            setUserId(user?.id || null);
-        };
-        fetchUser();
-    }, [supabase.auth]);
-
     // Auto-scroll to bottom when messages change
     useEffect(() => {
         if (scrollRef.current) {
@@ -75,7 +63,7 @@ export function AiChatDialog({ open, onOpenChange }: AiChatDialogProps) {
 
     const handleSendMessage = async (e?: React.FormEvent) => {
         e?.preventDefault();
-        if (!inputValue.trim() || isLoading || !userId) return;
+        if (!inputValue.trim() || isLoading) return;
 
         const userMessage: Message = {
             id: Date.now().toString(),
@@ -89,7 +77,7 @@ export function AiChatDialog({ open, onOpenChange }: AiChatDialogProps) {
         setIsLoading(true);
 
         try {
-            const responseText = await processUserQuery(currentInput, userId);
+            const responseText = await processUserQuery(currentInput);
 
             const aiResponse: Message = {
                 id: (Date.now() + 1).toString(),
