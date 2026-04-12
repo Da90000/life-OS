@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { processUserQuery } from "@/lib/ai-service";
 import ReactMarkdown from "react-markdown";
 import { Send, Sparkles, User, Bot, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -77,7 +76,19 @@ export function AiChatDialog({ open, onOpenChange }: AiChatDialogProps) {
         setIsLoading(true);
 
         try {
-            const responseText = await processUserQuery(currentInput);
+            const response = await fetch(`/api/ai/chat`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ query: currentInput }),
+            });
+
+            let responseText = "No response received.";
+            if (response.ok) {
+                const data = await response.json();
+                responseText = data.response || responseText;
+            } else {
+                responseText = "I encountered a problem reaching the AI server. Please try again.";
+            }
 
             const aiResponse: Message = {
                 id: (Date.now() + 1).toString(),
@@ -86,10 +97,11 @@ export function AiChatDialog({ open, onOpenChange }: AiChatDialogProps) {
             };
             setMessages((prev) => [...prev, aiResponse]);
         } catch (error) {
+            console.error("AI UI Chat Error:", error);
             const errorResponse: Message = {
                 id: (Date.now() + 1).toString(),
                 role: "assistant",
-                content: "Sorry, I encountered an internal error. Please try again.",
+                content: "Sorry, I had trouble reaching the server. Please check your connection.",
             };
             setMessages((prev) => [...prev, errorResponse]);
         } finally {
